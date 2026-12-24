@@ -1,24 +1,33 @@
-from setuptools import setup, find_packages
+"""Build a local platform wheel with the native tmus command."""
+import subprocess
 import sys
+from pathlib import Path
 
-# Base dependencies
-requirements = [
-    "python-vlc",
-]
+from setuptools import setup
+from setuptools.command.bdist_wheel import bdist_wheel
+from distutils.command.build_scripts import build_scripts
 
-# Platform-specific dependencies
-if sys.platform.startswith("win"):
-    requirements.append("windows-curses")
 
-setup(
-    name="tmus",
-    version="0.5.1",
-    packages=find_packages(),
-    install_requires=requirements,
-    entry_points={
-        "console_scripts": [
-            "tmus=tmus.app:main",  # tmus command calls tmus/app.py main()
-        ],
-    },
-    python_requires=">=3.8",
-)
+class GoScripts(build_scripts):
+    def run(self):
+        if sys.platform != "linux":
+            raise RuntimeError("tmus requires Linux and libmpv")
+        output = Path(self.build_dir) / "tmus"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+             "-o", str(output), "."],
+            check=True,
+        )
+
+
+class NativeWheel(bdist_wheel):
+    def finalize_options(self):
+        super().finalize_options()
+        self.root_is_pure = False
+
+    def get_tag(self):
+        return "py3", "none", super().get_tag()[2]
+
+
+setup(scripts=["main.go"], cmdclass={"build_scripts": GoScripts, "bdist_wheel": NativeWheel})
